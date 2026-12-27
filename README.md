@@ -4,7 +4,7 @@
 
 ### Your desktop, one sentence away.
 
-A lightweight Hinglish AI assistant that lives in a floating bar on Windows.
+A lightweight AI assistant that lives in a floating bar on Windows.
 
 ![Windows](https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white)
