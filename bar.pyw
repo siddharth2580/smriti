@@ -1,280 +1,261 @@
-import os, io, json, ctypes, threading, subprocess, pathlib, urllib.parse, contextlib, tkinter as tk
+"""Smriti floating bar (user interface only)."""
+
+import ctypes
+import os
+import threading
+import tkinter as tk
 from ctypes import wintypes as wt
+from functools import lru_cache
+
+from smriti import Smriti
 
 ctypes.windll.shcore.SetProcessDpiAwareness(1)
-src = pathlib.Path(__file__).with_name("smriti.py").read_text(encoding="utf-8")
-s = {}
-exec(src.split('print("Smriti ready!')[0], s)
 
-# ---------- Commands ----------
-def ps(cmd):
-    return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True,
-                          text=True, errors="ignore", creationflags=0x08000000).stdout.strip()
+KEY, BG, FG, MUTED = "#010203", "#212121", "#ececec", "#8e8e8e"
+ORANGE, WHITE, GREY = (198, 97, 63), (255, 255, 255), (170, 170, 170)
 
-INSTALLED, INFO = {}, ""
+# ---------- Windows API ----------
 
-def load():
-    global INFO
-    INSTALLED.update({a["Name"].lower(): a["AppID"] for a in json.loads(ps("Get-StartApps | ConvertTo-Json") or "[]")})
-    INFO = ps("""$c=Get-CimInstance Win32_ComputerSystem; "Laptop: $($c.Manufacturer) $($c.Model)"
-"Windows: $((Get-CimInstance Win32_OperatingSystem).Caption)"
-"CPU: $((Get-CimInstance Win32_Processor).Name)"
-"RAM: $([math]::Round($c.TotalPhysicalMemory/1GB)) GB"
-"GPU: $((Get-CimInstance Win32_VideoController).Name -join ', ')"
-Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | % {"$($_.DeviceID) $([math]::Round($_.FreeSpace/1GB)) GB free / $([math]::Round($_.Size/1GB)) GB"}
-$b=Get-CimInstance Win32_Battery; if($b){"Battery: $($b.EstimatedChargeRemaining)%"}""")
-    s["history"][:0] = [{"role": "user", "parts": [{"text": "Mere PC ki info:\n" + INFO}]},
-                        {"role": "model", "parts": [{"text": "Theek hai."}]}]
-
-loader = threading.Thread(target=load, daemon=True)
-loader.start()
-
-OPEN = {"open", "khol", "kholo", "kholde", "khold", "chalu", "chala", "chalao", "start", "laga", "lagao"}
-FILLER = {"de", "do", "dena", "kar", "karo", "ker", "kero", "mera", "meri", "app", "folder", "please", "plz", "na", "bhai", "ko", "smriti"}
-ALIAS = {"yt": "youtube", "calc": "calculator", "crome": "chrome", "chorme": "chrome", "insta": "instagram", "pannel": "panel"}
-TARGETS = {"control panel": "control", "settings": "ms-settings:", "task manager": "taskmgr",
-           "file explorer": "explorer", "cmd": "cmd", "downloads": "shell:Downloads",
-           "documents": "shell:Personal", "desktop": "shell:Desktop", "pictures": "shell:My Pictures"}
-SITES = {"youtube": "https://youtube.com", "google": "https://google.com",
-         "gmail": "https://mail.google.com", "instagram": "https://instagram.com"}
-
-def web(url):
-    try:
-        os.startfile("chrome", arguments=url)
-    except OSError:
-        os.startfile(url)
-
-def fits(query, words):
-    if not query:
-        return True
-    for i in range(len(words)):
-        for j in range(i + 1, len(words) + 1):
-            chunk = words[i:j]
-            hit = chunk[0].startswith(query[0]) if len(chunk) == 1 else query[0] == "".join(w[0] for w in chunk)
-            if hit and fits(query[1:], words[j:]):
-                return True
-    return False
-
-def ai_pick(name):
-    prompt = (f"User wants to open: '{name}'. Installed apps:\n" + "\n".join(INSTALLED) +
-              "\nReply with only the exact app name from this list, or NONE.")
-    body = {"contents": [{"parts": [{"text": prompt}]}]}
-    request = s["urllib"].request
-    req = request.Request(s["URL"], json.dumps(body).encode(),
-                          {"Content-Type": "application/json", "x-goog-api-key": s["KEY"]})
-    try:
-        data = json.load(request.urlopen(req, timeout=30))
-        return data["candidates"][0]["content"]["parts"][0]["text"].strip().lower()
-    except Exception:
-        return ""
-
-def open_any(name):
-    if name in SITES:
-        web(SITES[name])
-    elif name in TARGETS:
-        t = TARGETS[name]
-        if t.startswith("shell:"):
-            subprocess.Popen(["explorer.exe", t])
-        else:
-            os.startfile(t)
-    else:
-        app = name if name in INSTALLED else ""
-        if not app:
-            found = [n for n in INSTALLED if "uninstall" not in n and fits(name.split(), n.split())]
-            app = min(found, key=len) if found else ai_pick(name)
-        if app in INSTALLED:
-            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + INSTALLED[app]])
-        else:
-            web("https://google.com/search?q=" + urllib.parse.quote_plus(name))
-
-def work(q):
-    text = ""
-    try:
-        loader.join()
-        words = [ALIAS.get(w, w) for w in q.lower().split()]
-        name = " ".join(w for w in words if w not in OPEN | FILLER)
-        if OPEN & set(words) and name and not {"mat", "nahi", "nhi"} & set(words):
-            open_any(name)
-        elif words == ["pc"]:
-            text = INFO
-        else:
-            root.after(0, show, "...")
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                s["ask_ai"](q)
-            text = out.getvalue().replace("Smriti: ", "").strip()
-    except Exception as e:
-        text = f"Error: {e}"
-    root.after(0, show, text)
-
-# ---------- Design ----------
-u, g = ctypes.windll.user32, ctypes.windll.gdi32
+user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
 H = ctypes.c_void_p
-for f, res, args in (
-    (u.GetParent, H, [H]), (u.GetDC, H, [H]), (u.ReleaseDC, ctypes.c_int, [H, H]),
-    (u.GetWindowLongW, ctypes.c_long, [H, ctypes.c_int]),
-    (u.SetWindowLongW, ctypes.c_long, [H, ctypes.c_int, ctypes.c_long]),
-    (u.UpdateLayeredWindow, wt.BOOL, [H, H, H, H, H, H, wt.DWORD, H, wt.DWORD]),
-    (g.CreateCompatibleDC, H, [H]), (g.CreateDIBSection, H, [H, H, wt.UINT, H, H, wt.DWORD]),
-    (g.SelectObject, H, [H, H]), (g.DeleteObject, wt.BOOL, [H]), (g.DeleteDC, wt.BOOL, [H])):
-    f.restype, f.argtypes = res, args
 
-class Header(ctypes.Structure):
-    _fields_ = [("size", wt.DWORD), ("w", wt.LONG), ("h", wt.LONG), ("planes", wt.WORD), ("bits", wt.WORD),
-                ("comp", wt.DWORD), ("img", wt.DWORD), ("x", wt.LONG), ("y", wt.LONG),
-                ("used", wt.DWORD), ("imp", wt.DWORD)]
+for func, result, args in (
+    (user32.GetParent, H, [H]),
+    (user32.GetDC, H, [H]),
+    (user32.ReleaseDC, ctypes.c_int, [H, H]),
+    (user32.GetWindowLongW, ctypes.c_long, [H, ctypes.c_int]),
+    (user32.SetWindowLongW, ctypes.c_long, [H, ctypes.c_int, ctypes.c_long]),
+    (user32.UpdateLayeredWindow, wt.BOOL, [H, H, H, H, H, H, wt.DWORD, H, wt.DWORD]),
+    (gdi32.CreateCompatibleDC, H, [H]),
+    (gdi32.CreateDIBSection, H, [H, H, wt.UINT, H, H, wt.DWORD]),
+    (gdi32.SelectObject, H, [H, H]),
+    (gdi32.DeleteObject, wt.BOOL, [H]),
+    (gdi32.DeleteDC, wt.BOOL, [H]),
+):
+    func.restype, func.argtypes = result, args
 
-root = tk.Tk()
-k = root.winfo_fpixels("1i") / 96 * 0.85
-p = lambda v: int(v * k)
-KEY, BG, FG, W = "#010203", "#212121", "#ececec", p(580)
-pos = {"x": (root.winfo_screenwidth() - W) // 2, "y": p(90), "h": p(56)}
 
-back = tk.Toplevel(root)
-back.overrideredirect(True)
-back.attributes("-topmost", True)
-back.update()
-back_hwnd = u.GetParent(back.winfo_id())
-u.SetWindowLongW(back_hwnd, -20, u.GetWindowLongW(back_hwnd, -20) | 0x80000 | 0x20 | 0x80 | 0x08000000)
+class BitmapHeader(ctypes.Structure):
+    _fields_ = [("size", wt.DWORD), ("width", wt.LONG), ("height", wt.LONG),
+                ("planes", wt.WORD), ("bits", wt.WORD), ("compression", wt.DWORD),
+                ("image_size", wt.DWORD), ("x_ppm", wt.LONG), ("y_ppm", wt.LONG),
+                ("used", wt.DWORD), ("important", wt.DWORD)]
 
-root.overrideredirect(True)
-root.attributes("-topmost", True)
-root.attributes("-transparentcolor", KEY)
-c = tk.Canvas(root, width=W, height=p(56), bg=KEY, highlightthickness=0)
-c.pack()
 
-def smooth_back():
-    w, h = W, pos["h"]
-    r = min(p(28), h / 2)
+# ---------- Drawing helpers ----------
+
+@lru_cache(maxsize=8)
+def rounded_pixels(width, height, radius):
+    """Anti-aliased rounded rectangle as premultiplied BGRA bytes."""
+    r = min(radius, height / 2)
 
     def pixel(x, y):
-        dx = max(r - x, x - (w - r), 0)
-        dy = max(r - y, y - (h - r), 0)
+        dx = max(r - x, x - (width - r), 0)
+        dy = max(r - y, y - (height - r), 0)
         if dx and dy:
             d = r - (dx * dx + dy * dy) ** 0.5
         else:
-            d = min(x, w - x, y, h - y)
+            d = min(x, width - x, y, height - y)
         a = max(0.0, min(1.0, d + 0.5))
         v = 33 if d > 1.2 else 64
         return bytes((int(v * a), int(v * a), int(v * a), int(255 * a)))
 
     edge = int(r) + 2
     data = bytearray()
-    for j in range(h):
-        y = j + 0.5
+    for row in range(height):
+        y = row + 0.5
         left = b"".join(pixel(i + 0.5, y) for i in range(edge))
-        right = b"".join(pixel(i + 0.5, y) for i in range(w - edge, w))
-        data += left + pixel(w / 2, y) * (w - 2 * edge) + right
+        right = b"".join(pixel(i + 0.5, y) for i in range(width - edge, width))
+        data += left + pixel(width / 2, y) * (width - 2 * edge) + right
+    return bytes(data)
 
-    head = Header(40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-    screen = u.GetDC(None)
-    dc = g.CreateCompatibleDC(screen)
-    bits = H()
-    bmp = g.CreateDIBSection(dc, ctypes.byref(head), 0, ctypes.byref(bits), None, 0)
-    ctypes.memmove(bits, bytes(data), len(data))
-    old = g.SelectObject(dc, bmp)
-    u.UpdateLayeredWindow(back_hwnd, screen, ctypes.byref(wt.POINT(pos["x"], pos["y"])),
-                          ctypes.byref(wt.SIZE(w, h)), dc, ctypes.byref(wt.POINT(0, 0)), 0,
-                          ctypes.byref((ctypes.c_ubyte * 4)(0, 0, 255, 1)), 2)
-    g.SelectObject(dc, old)
-    g.DeleteObject(bmp)
-    g.DeleteDC(dc)
-    u.ReleaseDC(None, screen)
 
-def front_shape():
-    m, h = p(3), pos["h"]
-    r = min(p(28), h // 2) - m
-    c.delete("shape")
-    for x in (m, W - m - 2 * r):
-        for y in (m, h - m - 2 * r):
-            c.create_oval(x, y, x + 2 * r, y + 2 * r, fill=BG, outline=BG, tags="shape")
-    c.create_rectangle(m + r, m, W - m - r, h - m, fill=BG, outline=BG, tags="shape")
-    c.create_rectangle(m, m + r, W - m, h - m - r, fill=BG, outline=BG, tags="shape")
-    c.tag_lower("shape")
+def distance(x, y, start, end):
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    t = ((x - start[0]) * dx + (y - start[1]) * dy) / (dx * dx + dy * dy or 1)
+    t = max(0, min(1, t))
+    return ((x - start[0] - t * dx) ** 2 + (y - start[1] - t * dy) ** 2) ** 0.5
 
-def redraw():
-    c.config(height=pos["h"])
-    root.geometry(f"{W}x{pos['h']}+{pos['x']}+{pos['y']}")
-    front_shape()
-    smooth_back()
 
-def show(text):
-    c.delete("reply")
-    pos["h"] = p(56)
-    if text:
-        c.create_line(p(24), p(56), W - p(24), p(56), fill="#3a3a3a", tags="reply")
-        t = c.create_text(p(24), p(68), text=text, width=W - p(48), anchor="nw",
-                          font=("Segoe UI", 10), fill=FG, tags="reply")
-        pos["h"] = c.bbox(t)[3] + p(20)
-    redraw()
+# ---------- Floating bar ----------
 
-def dist(x, y, a, b):
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    t = max(0, min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy or 1)))
-    return ((x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2) ** 0.5
+class SmritiBar:
+    def __init__(self):
+        self.assistant = Smriti()
+        self.root = tk.Tk()
+        self.scale = self.root.winfo_fpixels("1i") / 96 * 0.85
+        self.width = self.px(580)
+        self.height = self.px(56)
+        self.x = (self.root.winfo_screenwidth() - self.width) // 2
+        self.y = self.px(90)
+        self.drag = (0, 0)
 
-def icon(layers):
-    n = p(36)
-    img = tk.PhotoImage(width=n, height=n)
-    rows = []
-    for j in range(n):
-        row = []
-        for i in range(n):
-            x, y = (i + 0.5) / k, (j + 0.5) / k
-            rgb = [33, 33, 33]
-            for color, width, segments in layers:
-                d = min(dist(x, y, a, b) for a, b in segments)
-                alpha = max(0, min(1, (width / 2 - d) * k + 0.5))
-                rgb = [v + (t - v) * alpha for v, t in zip(rgb, color)]
-            row.append("#%02x%02x%02x" % tuple(int(v) for v in rgb))
-        rows.append("{" + " ".join(row) + "}")
-    img.put(" ".join(rows))
-    return img
+        self.shadow = self._create_shadow()
+        self._create_window()
+        self._create_input()
+        self._create_buttons()
+        self._bind_events()
+        self.redraw()
 
-send_img = icon([((198, 97, 63), 35, [((18, 18), (18, 18))]),
-                 ((255, 255, 255), 2.2, [((18, 25), (18, 12)), ((12.5, 17), (18, 11.5)), ((23.5, 17), (18, 11.5))])])
-close_img = icon([((170, 170, 170), 1.8, [((13, 13), (23, 23)), ((23, 13), (13, 23))])])
+    def px(self, value):
+        return int(value * self.scale)
 
-box = tk.Entry(c, font=("Segoe UI", 12), bg=BG, fg=FG, bd=0, highlightthickness=0, insertbackground=FG)
-c.create_window(p(24), p(28), window=box, anchor="w", width=W - p(124))
-hint = tk.Label(box, text="Ask Smriti", font=("Segoe UI", 12), bg=BG, fg="#8e8e8e", bd=0)
-hint.place(x=3, rely=0.5, anchor="w")
-hint.bind("<Button-1>", lambda e: box.focus_force())
+    def _create_shadow(self):
+        """Click-through window behind the bar that draws the smooth edge."""
+        back = tk.Toplevel(self.root)
+        back.overrideredirect(True)
+        back.attributes("-topmost", True)
+        back.update()
+        handle = user32.GetParent(back.winfo_id())
+        style = user32.GetWindowLongW(handle, -20)
+        user32.SetWindowLongW(handle, -20, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
+        return handle
 
-def check_hint(event=None):
-    if box.get():
-        hint.place_forget()
-    else:
-        hint.place(x=3, rely=0.5, anchor="w")
+    def _create_window(self):
+        self.root.overrideredirect(True)
+        self.root.attributes("-topmost", True)
+        self.root.attributes("-transparentcolor", KEY)
+        self.canvas = tk.Canvas(self.root, width=self.width, height=self.height,
+                                bg=KEY, highlightthickness=0)
+        self.canvas.pack()
 
-def send(event=None):
-    q = box.get().strip()
-    if q:
-        box.delete(0, "end")
-        check_hint()
-        show("")
-        threading.Thread(target=work, args=(q,), daemon=True).start()
+    def _create_input(self):
+        font = ("Segoe UI", 12)
+        self.entry = tk.Entry(self.canvas, font=font, bg=BG, fg=FG, bd=0,
+                              highlightthickness=0, insertbackground=FG)
+        self.canvas.create_window(self.px(24), self.px(28), window=self.entry,
+                                  anchor="w", width=self.width - self.px(124))
+        self.hint = tk.Label(self.entry, text="Ask Smriti", font=font,
+                             bg=BG, fg=MUTED, bd=0)
+        self.hint.place(x=3, rely=0.5, anchor="w")
+        self.hint.bind("<Button-1>", lambda event: self.entry.focus_force())
 
-def button(img, x, action):
-    item = c.create_image(x, p(28), image=img)
-    c.tag_bind(item, "<Button-1>", lambda e: action())
-    c.tag_bind(item, "<Enter>", lambda e: c.config(cursor="hand2"))
-    c.tag_bind(item, "<Leave>", lambda e: c.config(cursor=""))
+    def _icon(self, layers):
+        size = self.px(36)
+        image = tk.PhotoImage(width=size, height=size)
+        rows = []
+        for j in range(size):
+            row = []
+            for i in range(size):
+                x, y = (i + 0.5) / self.scale, (j + 0.5) / self.scale
+                rgb = [33, 33, 33]
+                for color, width, segments in layers:
+                    d = min(distance(x, y, a, b) for a, b in segments)
+                    alpha = max(0, min(1, (width / 2 - d) * self.scale + 0.5))
+                    rgb = [v + (t - v) * alpha for v, t in zip(rgb, color)]
+                row.append("#%02x%02x%02x" % tuple(int(v) for v in rgb))
+            rows.append("{" + " ".join(row) + "}")
+        image.put(" ".join(rows))
+        return image
 
-button(send_img, W - p(72), send)
-button(close_img, W - p(28), lambda: os._exit(0))
+    def _create_buttons(self):
+        arrow = [((18, 25), (18, 12)), ((12.5, 17), (18, 11.5)), ((23.5, 17), (18, 11.5))]
+        cross = [((13, 13), (23, 23)), ((23, 13), (13, 23))]
+        self.send_icon = self._icon([(ORANGE, 35, [((18, 18), (18, 18))]), (WHITE, 2.2, arrow)])
+        self.close_icon = self._icon([(GREY, 1.8, cross)])
+        self._button(self.send_icon, self.width - self.px(72), self.send)
+        self._button(self.close_icon, self.width - self.px(28), self.close)
 
-drag = {}
-def move(e):
-    pos["x"], pos["y"] = e.x_root - drag["x"], e.y_root - drag["y"]
-    redraw()
+    def _button(self, image, x, action):
+        item = self.canvas.create_image(x, self.px(28), image=image)
+        self.canvas.tag_bind(item, "<Button-1>", lambda event: action())
+        self.canvas.tag_bind(item, "<Enter>", lambda event: self.canvas.config(cursor="hand2"))
+        self.canvas.tag_bind(item, "<Leave>", lambda event: self.canvas.config(cursor=""))
 
-c.bind("<Button-1>", lambda e: drag.update(x=e.x_root - pos["x"], y=e.y_root - pos["y"]))
-c.bind("<B1-Motion>", move)
-box.bind("<Return>", send)
-box.bind("<KeyRelease>", check_hint)
-root.bind("<Escape>", lambda e: os._exit(0))
-redraw()
-root.lift()
-root.after(200, box.focus_force)
-root.mainloop()
+    def _bind_events(self):
+        self.canvas.bind("<Button-1>", self.start_drag)
+        self.canvas.bind("<B1-Motion>", self.move)
+        self.entry.bind("<Return>", lambda event: self.send())
+        self.entry.bind("<KeyRelease>", lambda event: self.update_hint())
+        self.root.bind("<Escape>", lambda event: self.close())
+
+    # ----- Rendering -----
+
+    def _draw_shadow(self):
+        width, height = self.width, self.height
+        data = rounded_pixels(width, height, self.px(28))
+        header = BitmapHeader(40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+        screen = user32.GetDC(None)
+        dc = gdi32.CreateCompatibleDC(screen)
+        bits = H()
+        bitmap = gdi32.CreateDIBSection(dc, ctypes.byref(header), 0, ctypes.byref(bits), None, 0)
+        ctypes.memmove(bits, data, len(data))
+        old = gdi32.SelectObject(dc, bitmap)
+        user32.UpdateLayeredWindow(
+            self.shadow, screen, ctypes.byref(wt.POINT(self.x, self.y)),
+            ctypes.byref(wt.SIZE(width, height)), dc, ctypes.byref(wt.POINT(0, 0)), 0,
+            ctypes.byref((ctypes.c_ubyte * 4)(0, 0, 255, 1)), 2)
+        gdi32.SelectObject(dc, old)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(dc)
+        user32.ReleaseDC(None, screen)
+
+    def _draw_body(self):
+        m, width, height = self.px(3), self.width, self.height
+        r = min(self.px(28), height // 2) - m
+        self.canvas.delete("body")
+        style = {"fill": BG, "outline": BG, "tags": "body"}
+        for x in (m, width - m - 2 * r):
+            for y in (m, height - m - 2 * r):
+                self.canvas.create_oval(x, y, x + 2 * r, y + 2 * r, **style)
+        self.canvas.create_rectangle(m + r, m, width - m - r, height - m, **style)
+        self.canvas.create_rectangle(m, m + r, width - m, height - m - r, **style)
+        self.canvas.tag_lower("body")
+
+    def redraw(self):
+        self.canvas.config(height=self.height)
+        self.root.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
+        self._draw_body()
+        self._draw_shadow()
+
+    def show(self, text):
+        self.canvas.delete("reply")
+        self.height = self.px(56)
+        if text:
+            self.canvas.create_line(self.px(24), self.px(56), self.width - self.px(24),
+                                    self.px(56), fill="#3a3a3a", tags="reply")
+            item = self.canvas.create_text(
+                self.px(24), self.px(68), text=text[:900], width=self.width - self.px(48),
+                anchor="nw", font=("Segoe UI", 10), fill=FG, tags="reply")
+            self.height = self.canvas.bbox(item)[3] + self.px(20)
+        self.redraw()
+
+    # ----- Actions -----
+
+    def update_hint(self):
+        if self.entry.get():
+            self.hint.place_forget()
+        else:
+            self.hint.place(x=3, rely=0.5, anchor="w")
+
+    def send(self):
+        text = self.entry.get().strip()
+        if not text:
+            return
+        self.entry.delete(0, "end")
+        self.update_hint()
+        self.show("...")
+        threading.Thread(target=self._work, args=(text,), daemon=True).start()
+
+    def _work(self, text):
+        reply = self.assistant.handle(text)
+        self.root.after(0, self.show, reply)
+
+    def start_drag(self, event):
+        self.drag = (event.x_root - self.x, event.y_root - self.y)
+
+    def move(self, event):
+        self.x, self.y = event.x_root - self.drag[0], event.y_root - self.drag[1]
+        self.redraw()
+
+    def close(self):
+        os._exit(0)
+
+    def run(self):
+        self.root.lift()
+        self.root.after(200, self.entry.focus_force)
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    SmritiBar().run()
