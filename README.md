@@ -27,7 +27,7 @@ A lightweight AI assistant for Windows that understands **English** and **Hingli
 | 🚀 | Open apps | `open vs code` | `vs code khol de` |
 | 🌐 | Open websites | `open youtube` | `yt khol de` |
 | 📁 | Open folders | `open downloads` | `downloads kholo` |
-| 💻 | PC details | `pc` | `pc` |
+| 📊 | PC details, RAM usage and top apps | `pc` | `pc` |
 
 Smriti replies in the language you use.
 
@@ -63,6 +63,14 @@ py bar.pyw
 ```
 
 Drag the bar to move it. Press `Esc` to close it.
+
+**Terminal mode (optional)**
+
+```bash
+py smriti.py
+```
+
+Type `live` for a live view of RAM usage and top apps, or `bye` to exit.
 
 ## 🔒 Privacy
 
