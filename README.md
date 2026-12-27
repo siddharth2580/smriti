@@ -9,7 +9,7 @@ A lightweight AI assistant that lives in a floating bar on Windows.
 ![Windows](https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini-API-8E75B2?style=for-the-badge)
-![Packages](https://img.shields.io/badge/Extra_packages-0-2EA44F?style=for-the-badge)
+![Dependencies](https://img.shields.io/badge/Dependencies-None-2EA44F?style=for-the-badge)
 
 [Features](#-features) • [How it works](#-how-it-works) • [Setup](#-setup) • [Roadmap](#-roadmap)
 
