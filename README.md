@@ -4,7 +4,7 @@
 
 ### Your desktop, one sentence away.
 
-A lightweight AI assistant that lives in a floating bar on Windows.
+A lightweight Hinglish AI assistant that lives in a floating bar on Windows.
 
 ![Windows](https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white)
@@ -41,6 +41,8 @@ flowchart LR
 
 ## 📦 Setup
 
+You need Windows 11, Python 3 and your own Gemini API key.
+
 **1. Get an API key** from [Google AI Studio](https://aistudio.google.com).
 
 **2. Clone and save your key**
@@ -75,6 +77,10 @@ Chat messages and basic PC details are sent to Google's Gemini API. Never type p
 
 <div align="center">
 
-Built by <a href="https://github.com/siddharth2580">siddharth2580</a>. If you like Smriti, give it a ⭐
+### A Siddharth Production
+
+[Website](https://siddharthproduction.vercel.app/) • [GitHub](https://github.com/siddharth2580) • [Instagram](https://www.instagram.com/thesiddharth.in/) • [X](https://x.com/siddharth_in)
+
+If you like Smriti, give it a ⭐
 
 </div>
