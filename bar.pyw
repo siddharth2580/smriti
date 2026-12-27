@@ -44,6 +44,30 @@ def web(url):
     except OSError:
         os.startfile(url)
 
+def fits(query, words):
+    if not query:
+        return True
+    for i in range(len(words)):
+        for j in range(i + 1, len(words) + 1):
+            chunk = words[i:j]
+            hit = chunk[0].startswith(query[0]) if len(chunk) == 1 else query[0] == "".join(w[0] for w in chunk)
+            if hit and fits(query[1:], words[j:]):
+                return True
+    return False
+
+def ai_pick(name):
+    prompt = (f"User wants to open: '{name}'. Installed apps:\n" + "\n".join(INSTALLED) +
+              "\nReply with only the exact app name from this list, or NONE.")
+    body = {"contents": [{"parts": [{"text": prompt}]}]}
+    request = s["urllib"].request
+    req = request.Request(s["URL"], json.dumps(body).encode(),
+                          {"Content-Type": "application/json", "x-goog-api-key": s["KEY"]})
+    try:
+        data = json.load(request.urlopen(req, timeout=30))
+        return data["candidates"][0]["content"]["parts"][0]["text"].strip().lower()
+    except Exception:
+        return ""
+
 def open_any(name):
     if name in SITES:
         web(SITES[name])
@@ -54,10 +78,12 @@ def open_any(name):
         else:
             os.startfile(t)
     else:
-        found = [n for n in INSTALLED if n == name] or sorted(
-            (n for n in INSTALLED if len(name) > 2 and name in n), key=len)
-        if found:
-            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + INSTALLED[found[0]]])
+        app = name if name in INSTALLED else ""
+        if not app:
+            found = [n for n in INSTALLED if "uninstall" not in n and fits(name.split(), n.split())]
+            app = min(found, key=len) if found else ai_pick(name)
+        if app in INSTALLED:
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + INSTALLED[app]])
         else:
             web("https://google.com/search?q=" + urllib.parse.quote_plus(name))
 
