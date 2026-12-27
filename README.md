@@ -1,6 +1,6 @@
 # Smriti – AI Desktop Assistant
 
-A Hinglish desktop assistant for Windows, built with Python and the Gemini API. It runs as a floating bar on your desktop.
+A desktop assistant for Windows, built with Python and the Gemini API. It runs as a floating bar on your desktop.
 
 ## Features
 
