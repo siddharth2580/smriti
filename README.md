@@ -91,7 +91,7 @@ Chat messages and basic PC details are sent to Google's Gemini API. If Smriti ca
 
 ### A Siddharth Production
 
-[Website](https://siddharthproduction.vercel.app/) • [GitHub](https://github.com/siddharth2580) • [Instagram](https://www.instagram.com/thesiddharth.in/) • [X](https://x.com/siddharth_in)
+[Website](https://siddharthproduction.vercel.app/) • [GitHub](https://github.com/siddharth2580) • [Instagram](https://www.instagram.com/thesiddharth.in/) • [Threads](https://www.threads.com/@thesiddharth.in?hl=en)
 
 If you like Smriti, give it a ⭐
 
